@@ -10,7 +10,7 @@ The design matches ChatGPT, Claude and Llama. The difference is scale: this mode
 source .venv/bin/activate        # PyTorch is installed in this virtual environment
 
 python prepare.py                # 1. download text, train the tokenizer      (~1 second)
-python train.py                  # 2. train the model                         (~16 min on an M1 Pro)
+python train.py                  # 2. train the model                         (~8 min on an M1 Pro)
 python generate.py               # 3. generate text
 ```
 
@@ -50,7 +50,7 @@ At the end, the model outputs a score for every token in the vocabulary: its gue
 **4. Training** ([train.py](train.py)). The script takes random 256-token chunks of text and asks the model to predict each next token. The loss (cross-entropy) measures how wrong it was, backpropagation works out how to adjust every weight to be slightly less wrong, and the AdamW optimizer makes the adjustment. That repeats thousands of times.
 
 - A **loss** around 6.9 means random guessing among 1,024 tokens. Lower is better.
-- When **val loss stops falling while train loss keeps dropping**, the model has started memorising. Only the checkpoint with the best val loss is kept, so stopping late does no harm.
+- When **val loss stops falling while train loss keeps dropping**, the model has started memorising. Only the checkpoint with the best val loss is kept, and training stops on its own after 3 checks without improvement (`--patience`).
 
 **5. Generation** ([generate.py](generate.py)). The model predicts the next token, one is sampled, it is appended, and the loop repeats. Three settings control the sampling:
 

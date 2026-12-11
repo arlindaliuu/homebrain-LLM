@@ -38,12 +38,14 @@ def get_args():
     # training
     ap.add_argument("--batch_size", type=int, default=32)
     ap.add_argument("--grad_accum", type=int, default=1, help="micro-batches per optimizer step")
-    ap.add_argument("--max_iters", type=int, default=2000)
+    ap.add_argument("--max_iters", type=int, default=1000)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--min_lr", type=float, default=1e-4)
     ap.add_argument("--warmup_iters", type=int, default=100)
     ap.add_argument("--weight_decay", type=float, default=0.1)
     ap.add_argument("--grad_clip", type=float, default=1.0)
+    ap.add_argument("--patience", type=int, default=3,
+                    help="stop after this many evals without val improvement (0 = never stop early)")
     # logging
     ap.add_argument("--eval_interval", type=int, default=250)
     ap.add_argument("--eval_iters", type=int, default=50)
@@ -101,6 +103,7 @@ def main():
 
     # --------------------------------------------------------------- model
     start_iter, best_val = 0, float("inf")
+    evals_since_best = 0
     if args.resume:
         ckpt = torch.load(ckpt_path, map_location=device)
         cfg = GPTConfig(**ckpt["config"])
@@ -185,11 +188,17 @@ def main():
                 losses = estimate_loss()
                 note = ""
                 if losses["val"] < best_val:
-                    best_val = losses["val"]
+                    best_val, evals_since_best = losses["val"], 0
                     save(it)
                     note = "  -> saved"
+                else:
+                    evals_since_best += 1
                 print(f"\nstep {it}: train loss {losses['train']:.3f} | val loss {losses['val']:.3f}{note}")
                 print("-" * 60 + "\n" + sample().strip() + "\n" + "-" * 60)
+                if args.patience and evals_since_best >= args.patience:
+                    print(f"Val loss hasn't improved for {args.patience} evals: the model is memorising "
+                          "instead of learning. Stopping early.")
+                    break
 
             # Forward, backward, update. Gradients are accumulated over micro-batches.
             for _ in range(args.grad_accum):
