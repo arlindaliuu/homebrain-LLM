@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Chat</title>
+<style>
+  :root {
+    --bg: #f8f8f6; --surface: #ffffff; --text: #1d1d1b; --muted: #6e6e69; --border: #e3e3de;
+    --user: #ecece8; --code: #f1f1ed; --accent: #1d1d1b; --accent-text: #ffffff;
+    --ok: #12b76a; --danger: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --surface: #1f1f1d; --text: #ececea; --muted: #9a9a94; --border: #34342f;
+      --user: #2b2b28; --code: #262624; --accent: #ececea; --accent-text: #161615;
+      --ok: #32d583; --danger: #f97066;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  }
+  button, select, textarea { font: inherit; color: inherit; }
+
+  /* Header */
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0 auto 0 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--danger); }
+  select { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; max-width: 200px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  .btn:hover { background: var(--surface); }
+  #banner { display: none; padding: 10px 16px; text-align: center; color: var(--danger); border-bottom: 1px solid var(--border); }
+  #banner.show { display: block; }
+  #banner .btn { margin-left: 8px; color: var(--text); padding: 2px 10px; }
+
+  /* Messages */
+  main { flex: 1; overflow-y: auto; }
+  #messages { max-width: 760px; margin: 0 auto; padding: 28px 16px 8px; }
+  .msg { margin-bottom: 22px; }
+  .msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .msg.user .bubble { background: var(--user); padding: 9px 14px; border-radius: 18px; max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user img { max-width: 240px; max-height: 240px; border-radius: 12px; }
+  .content { overflow-wrap: anywhere; }
+  .content > :first-child { margin-top: 0; }
+  .content > :last-child { margin-bottom: 0; }
+  .content p, .content ul, .content ol, .content pre, .content table, .content blockquote { margin: 0 0 12px; }
+  .content ul, .content ol { padding-left: 24px; }
+  .content li + li { margin-top: 4px; }
+  .content h1, .content h2, .content h3, .content h4 { margin: 20px 0 8px; line-height: 1.3; }
+  .content h1 { font-size: 1.4em; } .content h2 { font-size: 1.25em; } .content h3 { font-size: 1.1em; } .content h4 { font-size: 1em; }
+  .content a { color: inherit; }
+  .content hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+  .content code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.88em; }
+  .content :not(pre) > code { background: var(--code); padding: 1px 5px; border-radius: 5px; }
+  .content pre { position: relative; background: var(--code); border-radius: 10px; padding: 12px 14px; overflow-x: auto; line-height: 1.5; }
+  .content pre .copy { position: absolute; top: 6px; right: 6px; font-size: 12px; padding: 2px 8px; background: var(--surface); opacity: 0; transition: opacity .15s; }
+  .content pre:hover .copy { opacity: 1; }
+  .content table { border-collapse: collapse; display: block; overflow-x: auto; }
+  .content th, .content td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  .content blockquote { border-left: 3px solid var(--border); padding-left: 12px; color: var(--muted); }
+  .thinking { margin-bottom: 10px; color: var(--muted); font-size: 14px; }
+  .thinking summary { cursor: pointer; user-select: none; }
+  .thinking div { white-space: pre-wrap; border-left: 2px solid var(--border); padding-left: 12px; margin-top: 6px; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .meta.error { color: var(--danger); }
+  .typing span { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--muted); animation: bounce 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: .15s; }
+  .typing span:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+
+  /* Empty state */
+  .empty { text-align: center; padding-top: 14vh; }
+  .empty h2 { font-size: 24px; font-weight: 600; margin: 0 0 20px; }
+  .suggestions { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; text-align: left; }
+  .suggestions button { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer; text-align: left; }
+  .suggestions button:hover { border-color: var(--muted); }
+
+  /* Composer */
+  footer { padding: 8px 16px 14px; }
+  #composer { max-width: 760px; margin: 0 auto; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 8px; }
+  #composer:focus-within { border-color: var(--muted); }
+  #attachments { display: flex; gap: 8px; flex-wrap: wrap; }
+  #attachments:not(:empty) { padding: 4px 4px 8px; }
+  .thumb { position: relative; }
+  .thumb img { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; display: block; }
+  .thumb button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-text); font-size: 13px; line-height: 1; cursor: pointer; }
+  .row { display: flex; align-items: flex-end; gap: 6px; }
+  textarea { flex: 1; border: none; outline: none; resize: none; background: none; padding: 7px 6px; max-height: 200px; line-height: 1.5; }
+  .icon { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%; border: none; cursor: pointer; background: none; color: var(--muted); }
+  .icon:hover { background: var(--bg); color: var(--text); }
+  #send { background: var(--accent); color: var(--accent-text); }
+  #send:disabled { opacity: .35; cursor: default; }
+  .hint { max-width: 760px; margin: 8px auto 0; text-align: center; font-size: 12px; color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot" id="dot"></span>Local Chat</h1>
+  <select id="model" title="Model"></select>
+  <button class="btn" id="new-chat" title="Start a new chat">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    New chat
+  </button>
+</header>
+<div id="banner"><span id="banner-text"></span><button class="btn" id="retry">Retry</button></div>
+
+<main id="scroller"><div id="messages"></div></main>
+
+<footer>
+  <form id="composer">
+    <div id="attachments"></div>
+    <div class="row">
+      <button type="button" class="icon" id="attach" title="Attach an image" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+      </button>
+      <input type="file" id="file" accept="image/*" multiple hidden>
+      <textarea id="input" rows="1" placeholder="Message…" autofocus></textarea>
+      <button type="submit" class="icon" id="send" title="Send" disabled>
+        <svg id="icon-send" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        <svg id="icon-stop" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" hidden><rect x="4" y="4" width="16" height="16" rx="3"/></svg>
+      </button>
+    </div>
+  </form>
+  <div class="hint">Running on your Mac through Ollama · Enter to send, Shift+Enter for a new line</div>
+</footer>
+
+<script>
+const OLLAMA = "http://localhost:11434";
+const $ = (id) => document.getElementById(id);
+const messagesEl = $("messages"), scroller = $("scroller"), input = $("input"), sendBtn = $("send"),
+      modelSel = $("model"), attachBtn = $("attach"), fileInput = $("file");
+
+let messages = load();
+let pendingImages = [];   // data URLs waiting to be sent
+let controller = null;    // set while a reply is streaming
+
+// ---------------------------------------------------------------- storage
+function load() {
+  try { return JSON.parse(localStorage.getItem("chat.messages")) || []; } catch { return []; }
+}
+function save() {
+  const plain = messages.map(({ role, content, images, thinking, stats, error, stopped }) =>
+    ({ role, content, images, thinking, stats, error, stopped }));
+  try {
+    localStorage.setItem("chat.messages", JSON.stringify(plain));
+  } catch {
+    // Images can be too big for browser storage: keep the text only.
+    localStorage.setItem("chat.messages", JSON.stringify(plain.map((m) => ({ ...m, images: undefined }))));
+  }
+}
+
+// ----------------------------------------------------------------- models
+async function loadModels() {
+  try {
+    const res = await fetch(OLLAMA + "/api/tags");
+    const { models } = await res.json();
+    modelSel.innerHTML = "";
+    for (const m of models) modelSel.add(new Option(m.name.replace(/:latest$/, ""), m.name));
+    const saved = localStorage.getItem("chat.model");
+    if (saved && models.some((m) => m.name === saved)) modelSel.value = saved;
+    else if (models.some((m) => m.name.startsWith("gemma4"))) modelSel.value = models.find((m) => m.name.startsWith("gemma4")).name;
+    if (!models.length) return setStatus(false, "No models installed. In Terminal, run: ollama pull gemma4");
+    setStatus(true);
+    onModelChange();
+  } catch {
+    setStatus(false, location.protocol === "file:"
+      ? "This page was opened as a file, which Ollama blocks. Close it and double-click start-chat.command instead."
+      : "Can't reach Ollama. Open the Ollama app, then press Retry.");
+  }
+}
+async function onModelChange() {
+  localStorage.setItem("chat.model", modelSel.value);
+  input.placeholder = `Message ${modelSel.value.replace(/:latest$/, "")}…`;
+  try {
+    const res = await fetch(OLLAMA + "/api/show", { method: "POST", body: JSON.stringify({ model: modelSel.value }) });
+    const info = await res.json();
+    attachBtn.hidden = !(info.capabilities || []).includes("vision");
+  } catch { attachBtn.hidden = true; }
+  if (attachBtn.hidden) { pendingImages = []; renderAttachments(); }
+}
+function setStatus(ok, text = "") {
+  $("dot").className = "dot " + (ok ? "ok" : "err");
+  $("banner").classList.toggle("show", !ok);
+  $("banner-text").textContent = text;
+  updateSendState();
+}
+
+// -------------------------------------------------------------- rendering
+function render() {
+  messagesEl.innerHTML = "";
+  if (!messages.length) return messagesEl.append(emptyState());
+  for (const m of messages) messagesEl.append(messageEl(m));
+}
+
+function emptyState() {
+  const el = document.createElement("div");
+  el.className = "empty";
+  el.innerHTML = `<h2>What can I help with?</h2><div class="suggestions"></div>`;
+  const ideas = [
+    "Explain how a large language model works, in simple terms",
+    "Write a Python function that removes duplicates from a list",
+    "Give me 5 quick dinner ideas using chicken and rice",
+    "Help me write a polite email asking for a deadline extension",
+  ];
+  for (const idea of ideas) {
+    const b = document.createElement("button");
+    b.textContent = idea;
+    b.onclick = () => send(idea);
+    el.querySelector(".suggestions").append(b);
+  }
+  return el;
+}
+
+function messageEl(m) {
+  const el = document.createElement("div");
+  el.className = "msg " + m.role;
+  if (m.role === "user") {
+    for (const src of m.images || []) {
+      const img = document.createElement("img");
+      img.src = src;
+      el.append(img);
+    }
+    if (m.content) {
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      bubble.textContent = m.content;
+      el.append(bubble);
+    }
+  } else {
+    fillAssistant(el, m, false);
+  }
+  return el;
+}
+
+function fillAssistant(el, m, streaming) {
+  let think = el.querySelector(".thinking");
+  let content = el.querySelector(".content");
+  let meta = el.querySelector(".meta");
+  if (!content) {
+    content = Object.assign(document.createElement("div"), { className: "content" });
+    meta = Object.assign(document.createElement("div"), { className: "meta" });
+    el.append(content, meta);
+  }
+  if (m.thinking) {
+    if (!think) {
+      think = document.createElement("details");
+      think.className = "thinking";
+      think.innerHTML = "<summary></summary><div></div>";
+      el.prepend(think);
+    }
+    think.querySelector("summary").textContent = streaming && !m.content ? "Thinking…" : "Thought process";
+    think.querySelector("div").textContent = m.thinking;
+  }
+  content.innerHTML = m.content
+    ? renderMarkdown(m.content)
+    : streaming && !m.thinking ? `<div class="typing"><span></span><span></span><span></span></div>` : "";
+  meta.className = "meta" + (m.error ? " error" : "");
+  meta.textContent = m.error ? "Error: " + m.error
+    : m.stopped ? "Stopped"
+    : m.stats ? `${m.stats.model} · ${m.stats.tokens} tokens · ${m.stats.tps.toFixed(1)} tokens/s` : "";
+}
+
+// Small, safe Markdown renderer: everything is HTML-escaped first.
+const FENCE = /^\s*```/, HEADING = /^(#{1,6})\s+(.*)$/, HR = /^\s*([-*_])(\s*\1){2,}\s*$/,
+      LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/, QUOTE = /^\s*>/,
+      TABLE_SEP = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function inline(s) {
+  const codes = [];
+  s = esc(s).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+  s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+       .replace(/__(.+?)__/g, "<strong>$1</strong>")
+       .replace(/(^|[^*\w])\*(?=\S)([^*]+?)(?<=\S)\*(?!\w)/g, "$1<em>$2</em>")
+       .replace(/(^|[^_\w])_(?=\S)([^_]+?)(?<=\S)_(?!\w)/g, "$1<em>$2</em>")
+       .replace(/~~(.+?)~~/g, "<del>$1</del>")
+       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+}
+const indentOf = (line) => line.match(/^\s*/)[0].length;
+const isTable = (lines, i) => lines[i].includes("|") && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]);
+const startsBlock = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || HR.test(lines[i]) ||
+  LIST.test(lines[i]) || QUOTE.test(lines[i]) || isTable(lines, i);
+
+function renderMarkdown(src) {
+  const lines = src.replace(/\r/g, "").split("\n");
+  let html = "", i = 0, m;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if (FENCE.test(line)) {                                    // code block (may still be streaming)
+      const code = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++]);
+      i++;
+      html += `<pre><button class="btn copy" type="button">Copy</button><code>${esc(code.join("\n"))}</code></pre>`;
+    } else if ((m = line.match(HEADING))) {
+      const n = m[1].length;
+      html += `<h${n}>${inline(m[2])}</h${n}>`; i++;
+    } else if (HR.test(line)) {
+      html += "<hr>"; i++;
+    } else if (isTable(lines, i)) {
+      const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => inline(c.trim()));
+      html += "<table><thead><tr>" + cells(line).map((c) => `<th>${c}</th>`).join("") + "</tr></thead><tbody>";
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        html += "<tr>" + cells(lines[i]).map((c) => `<td>${c}</td>`).join("") + "</tr>"; i++;
+      }
+      html += "</tbody></table>";
+    } else if (QUOTE.test(line)) {
+      const quoted = [];
+      while (i < lines.length && QUOTE.test(lines[i])) quoted.push(lines[i++].replace(/^\s*>\s?/, ""));
+      html += `<blockquote>${renderMarkdown(quoted.join("\n"))}</blockquote>`;
+    } else if (LIST.test(line)) {
+      const [list, next] = renderList(lines, i, indentOf(line));
+      html += list; i = next;
+    } else {
+      const para = [];
+      while (i < lines.length && lines[i].trim() && (!para.length || !startsBlock(lines, i))) para.push(lines[i++]);
+      html += `<p>${para.map((l) => inline(l.trim())).join("<br>")}</p>`;
+    }
+  }
+  return html;
+}
+
+function renderList(lines, i, indent) {
+  const first = lines[i].match(LIST);
+  const ordered = /\d/.test(first[2]);
+  const start = parseInt(first[2], 10);
+  let html = ordered ? `<ol${start > 1 ? ` start="${start}"` : ""}>` : "<ul>";
+  let open = false;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      // A blank line ends the list unless more items (or an indented continuation) follow.
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim()) j++;
+      const next = j < lines.length ? lines[j] : null;
+      if (next !== null && ((LIST.test(next) && indentOf(next) >= indent) ||
+          (open && indentOf(next) > indent && !FENCE.test(next)))) { i = j; continue; }
+      break;
+    }
+    if (FENCE.test(line)) break;
+    const m = line.match(LIST);
+    if (m) {
+      const ind = m[1].length;
+      if (ind < indent) break;
+      if (ind > indent && open) {
+        const [sub, next] = renderList(lines, i, ind);
+        html += sub; i = next; continue;
+      }
+      if (open) html += "</li>";
+      html += `<li>${inline(m[3])}`; open = true; i++;
+    } else if (open && indentOf(line) > indent) {
+      html += "<br>" + inline(line.trim()); i++;
+    } else break;
+  }
+  if (open) html += "</li>";
+  return [html + (ordered ? "</ol>" : "</ul>"), i];
+}
+
+// --------------------------------------------------------------- sending
+async function send(text) {
+  text = text.trim();
+  if (controller || (!text && !pendingImages.length) || !modelSel.value) return;
+  if (!messages.length) messagesEl.innerHTML = "";
+
+  const userMsg = { role: "user", content: text, images: pendingImages.length ? pendingImages : undefined };
+  const reply = { role: "assistant", content: "", thinking: "" };
+  messages.push(userMsg, reply);
+  pendingImages = []; renderAttachments();
+  input.value = ""; autoGrow();
+  messagesEl.append(messageEl(userMsg));
+  const replyEl = document.createElement("div");
+  replyEl.className = "msg assistant";
+  messagesEl.append(replyEl);
+  fillAssistant(replyEl, reply, true);
+  scrollToBottom(true);
+
+  const model = modelSel.value;
+  controller = new AbortController();
+  updateSendState();
+  let queued = false;
+  const update = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const stick = isNearBottom();
+      fillAssistant(replyEl, reply, true);
+      if (stick) scrollToBottom();
+    });
+  };
+
+  try {
+    const history = messages.slice(0, -1)
+      .filter((m) => m.role === "user" || m.content)
+      .map((m) => ({ role: m.role, content: m.content, images: m.images?.map((d) => d.split(",")[1]) }));
+    const res = await fetch(OLLAMA + "/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model, messages: history, stream: true }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      let msg = body;
+      try { msg = JSON.parse(body).error || body; } catch {}
+      throw new Error(msg || res.statusText);
+    }
+    // The reply streams in as one JSON object per line.
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line) continue;
+        const chunk = JSON.parse(line);
+        if (chunk.error) throw new Error(chunk.error);
+        if (chunk.message?.thinking) reply.thinking += chunk.message.thinking;
+        if (chunk.message?.content) reply.content += chunk.message.content;
+        if (chunk.done && chunk.eval_count) {
+          reply.stats = { model: model.replace(/:latest$/, ""), tokens: chunk.eval_count,
+                          tps: chunk.eval_count / (chunk.eval_duration / 1e9) };
+        }
+      }
+      update();
+    }
+  } catch (e) {
+    if (e.name === "AbortError") reply.stopped = true;
+    else reply.error = e.message === "Failed to fetch" ? "Can't reach Ollama. Is the app running?" : e.message;
+  } finally {
+    controller = null;
+    const stick = isNearBottom();
+    fillAssistant(replyEl, reply, false);
+    if (stick) scrollToBottom();
+    updateSendState();
+    save();
+    input.focus();
+  }
+}
+
+// --------------------------------------------------------------- helpers
+function isNearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120; }
+function scrollToBottom() { scroller.scrollTop = scroller.scrollHeight; }
+function autoGrow() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; }
+function updateSendState() {
+  const busy = !!controller;
+  $("icon-send").toggleAttribute("hidden", busy);   // SVG elements have no .hidden property
+  $("icon-stop").toggleAttribute("hidden", !busy);
+  sendBtn.title = busy ? "Stop" : "Send";
+  sendBtn.disabled = !busy && (!modelSel.value || (!input.value.trim() && !pendingImages.length));
+}
+
+function addImageFiles(files) {
+  for (const file of files) {
+    if (!file.type.startsWith("image/")) continue;
+    const reader = new FileReader();
+    reader.onload = () => { pendingImages.push(reader.result); renderAttachments(); };
+    reader.readAsDataURL(file);
+  }
+}
+function renderAttachments() {
+  const box = $("attachments");
+  box.innerHTML = "";
+  pendingImages.forEach((src, i) => {
+    const t = document.createElement("div");
+    t.className = "thumb";
+    t.innerHTML = `<img alt=""><button type="button" title="Remove">×</button>`;
+    t.querySelector("img").src = src;
+    t.querySelector("button").onclick = () => { pendingImages.splice(i, 1); renderAttachments(); };
+    box.append(t);
+  });
+  updateSendState();
+}
+
+// ---------------------------------------------------------------- events
+$("composer").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (controller) controller.abort();
+  else send(input.value);
+});
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); }
+  if (e.key === "Escape" && controller) controller.abort();
+});
+input.addEventListener("input", () => { autoGrow(); updateSendState(); });
+input.addEventListener("paste", (e) => {
+  if (attachBtn.hidden) return;
+  const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+  if (files.length) { e.preventDefault(); addImageFiles(files); }
+});
+attachBtn.onclick = () => fileInput.click();
+fileInput.onchange = () => { addImageFiles(fileInput.files); fileInput.value = ""; };
+modelSel.onchange = onModelChange;
+$("retry").onclick = loadModels;
+$("new-chat").onclick = () => {
+  if (controller) controller.abort();
+  messages = []; save(); render(); input.focus();
+};
+messagesEl.addEventListener("click", (e) => {
+  if (!e.target.classList.contains("copy")) return;
+  navigator.clipboard.writeText(e.target.nextElementSibling.textContent);
+  e.target.textContent = "Copied";
+  setTimeout(() => (e.target.textContent = "Copy"), 1500);
+});
+
+render();
+scrollToBottom();
+loadModels();
+</script>
+</body>
+</html>
